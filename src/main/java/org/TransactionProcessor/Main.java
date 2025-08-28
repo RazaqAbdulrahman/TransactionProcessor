@@ -2,10 +2,13 @@ package org.TransactionProcessor;
 
 import org.TransactionProcessor.model.Batch;
 import org.TransactionProcessor.model.Transaction;
+import org.TransactionProcessor.model.TransactionStatus;
 import org.TransactionProcessor.service.BatchProcessorService;
+import org.TransactionProcessor.service.TransactionService;
 import org.TransactionProcessor.util.FileReaderUtil;
 
-import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 
 public class Main {
     public static void main(String[] args) {
@@ -17,15 +20,41 @@ public class Main {
         BatchProcessorService batchService = new BatchProcessorService();
         List<Batch> batches = batchService.createBatches(transactions);
 
+        TransactionService txnService = new TransactionService();
+        for (Batch batch : batches) {
+            System.out.println("\n--- Processing " + batch.getBatchId() + " ---");
+            txnService.processBatchAsync(batch);
+        }
+
         System.out.println("\n=== Summary Report ===");
-        System.out.println("Total Batches: " + batches.size());
+
         System.out.println("Total Transactions: " + transactions.size());
 
-        double grandTotal = batches.stream()
-                .mapToDouble(Batch::getTotalAmount)
-                .sum();
-        System.out.printf("Grand Total Amount: ₦%,.2f%n", grandTotal);
+        long successCount = transactions.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.SUCCESS)
+                .count();
 
-        System.out.println("Processing complete!");
+        long failedCount = transactions.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.FAILED)
+                .count();
+
+        System.out.println(" - Success: " + successCount);
+        System.out.println(" - Failed: " + failedCount);
+
+        Map<String, Double> acquirerTotals = transactions.stream()
+                .collect(Collectors.groupingBy(
+                        Transaction::getAcquirerId,
+                        Collectors.summingDouble(Transaction::getAmount)
+                ));
+
+        System.out.println("\nTop 3 Acquirers by Amount:");
+        acquirerTotals.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+                .limit(3)
+                .forEach(entry ->
+                        System.out.printf(" %s - ₦%,.2f%n", entry.getKey(), entry.getValue())
+                );
+
+        System.out.println("\nProcessing complete!");
     }
 }
